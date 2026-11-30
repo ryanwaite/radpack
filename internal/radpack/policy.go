@@ -316,6 +316,15 @@ func assertPortableFile(b []byte, file string) error {
 	if !strings.HasSuffix(file, ".tgz") {
 		return assertPortable(b, file)
 	}
+	return inspectTypeArchive(b, file, false, &typeArchiveBudget{remainingBytes: maxPackBytes})
+}
+
+type typeArchiveBudget struct {
+	remainingBytes int
+	entries        int
+}
+
+func inspectTypeArchive(b []byte, file string, nested bool, budget *typeArchiveBudget) error {
 	reason, err := excludedReason(file)
 	if err != nil {
 		return err
@@ -327,11 +336,12 @@ func assertPortableFile(b []byte, file string) error {
 	if err != nil {
 		return fmt.Errorf("invalid gzip archive: %s", file)
 	}
-	data, readErr := limitedRead(gz, maxPackBytes)
+	data, readErr := limitedRead(gz, budget.remainingBytes)
 	closeErr := gz.Close()
 	if readErr != nil || closeErr != nil {
 		return fmt.Errorf("invalid or oversized gzip archive: %s", file)
 	}
+	budget.remainingBytes -= len(data)
 	// Scan extended metadata and trailing bytes, not just extracted TAR members.
 	scan := strings.ToValidUTF8(string(bytes.ReplaceAll(data, []byte{0}, []byte{'\n'})), "\ufffd")
 	findings, err := inspectContent([]byte(scan), file)
@@ -353,13 +363,14 @@ func assertPortableFile(b []byte, file string) error {
 			return fmt.Errorf("invalid TAR archive: %s", file)
 		}
 		count++
+		budget.entries++
 		name := strings.TrimSuffix(strings.TrimPrefix(header.Name, "./"), "/")
 		if err := safePath(name); err != nil {
 			return fmt.Errorf("unsafe archive entry in %s", file)
 		}
 		key := strings.ToLower(name)
 		reason, err := excludedReason(name)
-		if err != nil || reason != "" || names[key] || count > 1000 || header.Size < 0 || header.Size > maxFileBytes ||
+		if err != nil || reason != "" || names[key] || budget.entries > 1000 || header.Size < 0 || header.Size > maxFileBytes ||
 			(header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA && header.Typeflag != tar.TypeDir) {
 			return fmt.Errorf("unsupported, duplicate, or oversized archive entry in %s", file)
 		}
@@ -369,7 +380,15 @@ func assertPortableFile(b []byte, file string) error {
 			return fmt.Errorf("invalid archive contents: %s", file)
 		}
 		if header.Typeflag != tar.TypeDir {
-			if err := assertPortable(member, file+"/"+name); err != nil {
+			// Radius Bicep extensions wrap the JSON type archive in types.tgz.
+			// Permit only that one layer, with shared inflation and entry limits.
+			var err error
+			if name == "types.tgz" && !nested {
+				err = inspectTypeArchive(member, file+"/"+name, true, budget)
+			} else {
+				err = assertPortable(member, file+"/"+name)
+			}
+			if err != nil {
 				return fmt.Errorf("non-portable archive contents in %s; inspect its members (values withheld)", file)
 			}
 		}

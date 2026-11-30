@@ -319,8 +319,12 @@ implementations before approving an export.
 
 Custom-type `.tgz` payloads are carried intact but inspected without extraction
 before export/import. Members must be safe, non-sensitive UTF-8 regular files or
-directories, within the documented size/count limits. General binary files are
-not supported.
+directories. Radius's Bicep extension wrapper may additionally contain a
+top-level regular `types.tgz`, whose members are inspected under the same policy.
+Only that single nested layer is supported; arbitrary binary payloads are not.
+Both layers share the 32 MiB decompressed-byte budget and 1,000-entry limit;
+each individual member remains limited to 8 MiB. Paths, metadata, credentials,
+and archive contents are checked at both layers without extracting files.
 
 This version deliberately has no lifecycle hooks, remote mutable catalog, automatic
 semantic merging/agent invocation, or provider certification field. Future format

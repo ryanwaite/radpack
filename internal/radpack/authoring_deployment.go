@@ -30,9 +30,18 @@ type authoringDeployment struct {
 	SourcePublication string            `json:"sourcePublication,omitempty"`
 }
 
+func independentAuthoringRequested(values map[string][]string) bool {
+	for _, key := range []string{"independent", "repository", "public", "private", "repository-approve"} {
+		if _, ok := values[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 func validateCreateForkOptions(values map[string][]string, starting bool) error {
 	has := func(key string) bool { _, ok := values[key]; return ok }
-	independent := has("independent") || has("repository") || has("public") || has("private") || has("repository-approve")
+	independent := independentAuthoringRequested(values)
 	if has("public") && has("private") {
 		return fmt.Errorf("use --public or --private, not both")
 	}
@@ -86,6 +95,7 @@ func readAuthoringChoice(state *authoringState) (authoringDeploymentChoice, erro
 		return authoringDeploymentChoice{}, err
 	}
 	if file == nil {
+		// A workflow created before choices were persisted keeps its old policy.
 		return authoringDeploymentChoice{FormatVersion: 1, Mode: "independent"}, nil
 	}
 	var choice authoringDeploymentChoice
@@ -200,7 +210,7 @@ func prepareAuthoringDeployment(ctx context.Context, state *authoringState, valu
 		return waiting, nil
 	}
 	next := choice
-	if option(values, "independent") != "" || option(values, "repository") != "" || option(values, "public") != "" || option(values, "private") != "" || option(values, "repository-approve") != "" {
+	if independentAuthoringRequested(values) {
 		next.Mode = "independent"
 		next.Name = ""
 	}

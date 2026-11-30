@@ -97,7 +97,7 @@ func approveRepository(t *testing.T, f *fixture, api *repositoryAPI, sha string)
 	return resumeDeploymentReview(t, f, map[string][]string{"repository-approve": {sha}}, api.call)
 }
 
-func TestIndependentDefaultSnapshotAndPackProvenance(t *testing.T) {
+func TestIndependentExplicitSnapshotAndPackProvenance(t *testing.T) {
 	f, api, remote := independentFixture(t)
 	// Include original license and workflow bytes, but not any new author files.
 	write(t, f.source, "LICENSE", "Original upstream license and attribution\n")
@@ -105,7 +105,7 @@ func TestIndependentDefaultSnapshotAndPackProvenance(t *testing.T) {
 	g(t, f.source, "add", "LICENSE", ".github/workflows/sample.yml")
 	g(t, f.source, "commit", "--quiet", "-m", "Add notices and workflow")
 	f.base = g(t, f.source, "rev-parse", "HEAD")
-	first, err := startDeploymentReview(t, f, nil, api.call)
+	first, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 	check(t, err)
 	review := first.RepositorySetup.PublicationReview
 	if first.Status != "awaiting-repository-approval" || review == nil || !review.Private ||
@@ -206,7 +206,7 @@ func TestIndependentExistingRepositoryMustBeExplicitAndEmpty(t *testing.T) {
 			if populated {
 				g(t, f.source, "push", "--quiet", remote, "HEAD:refs/heads/main")
 			}
-			_, err := startDeploymentReview(t, f, nil, api.call)
+			_, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 			fails(t, err, "explicitly select")
 			report, err := resumeDeploymentReview(t, f, map[string][]string{"repository": {independentURL}}, api.call)
 			if populated {
@@ -231,7 +231,7 @@ func TestIndependentConsentAndStatusAreReadOnly(t *testing.T) {
 		t.Run(fmt.Sprintf("%q", input), func(t *testing.T) {
 			f, api, remote := independentFixture(t)
 			var out strings.Builder
-			check(t, authoringWorkflowWithAPI(ctx, repo, map[string][]string{"directory": {f.destination}}, &out,
+			check(t, authoringWorkflowWithAPI(ctx, repo, map[string][]string{"directory": {f.destination}, "independent": {"true"}}, &out,
 				&createUI{bufio.NewReader(strings.NewReader(input)), &out}, true, api.call))
 			if api.creates != 0 || api.disables != 0 || g(t, remote, "for-each-ref") != "" {
 				t.Fatal("unapproved publication")
@@ -247,7 +247,7 @@ func TestIndependentConsentAndStatusAreReadOnly(t *testing.T) {
 
 func TestIndependentSourceAndVisibilityApprovalDrift(t *testing.T) {
 	f, api, _ := independentFixture(t)
-	first, err := startDeploymentReview(t, f, nil, api.call)
+	first, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 	check(t, err)
 	_, err = resumeDeploymentReview(t, f, map[string][]string{"public": {"true"}, "repository-approve": {first.RepositorySetup.ReviewSHA256}}, api.call)
 	fails(t, err, "approval does not match")
@@ -264,7 +264,7 @@ func TestIndependentSourceAndVisibilityApprovalDrift(t *testing.T) {
 func TestIndependentDisablesActionsBeforePushAndRetries(t *testing.T) {
 	f, api, remote := independentFixture(t)
 	api.disableStatus = 403
-	first, err := startDeploymentReview(t, f, nil, api.call)
+	first, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 	check(t, err)
 	_, err = approveRepository(t, f, api, first.RepositorySetup.ReviewSHA256)
 	fails(t, err, "disable destination Actions")
@@ -284,7 +284,7 @@ func TestIndependentDisablesActionsBeforePushAndRetries(t *testing.T) {
 func TestIndependentUnknownCreateDoesNotClaimMatchingRepository(t *testing.T) {
 	f, api, remote := independentFixture(t)
 	api.createErr = errors.New("response lost")
-	first, err := startDeploymentReview(t, f, nil, api.call)
+	first, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 	check(t, err)
 	_, err = approveRepository(t, f, api, first.RepositorySetup.ReviewSHA256)
 	fails(t, err, "outcome is unknown")
@@ -301,7 +301,7 @@ func TestIndependentUnknownCreateDoesNotClaimMatchingRepository(t *testing.T) {
 
 func TestIndependentRejectsConcurrentDestinationRefs(t *testing.T) {
 	f, api, remote := independentFixture(t)
-	first, err := startDeploymentReview(t, f, nil, api.call)
+	first, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 	check(t, err)
 	api.before = func(method, endpoint string) {
 		if method == "PUT" {
@@ -317,7 +317,7 @@ func TestIndependentRejectsConcurrentDestinationRefs(t *testing.T) {
 
 func TestIndependentCompletedPushResumesWithoutRepublishing(t *testing.T) {
 	f, api, remote := independentFixture(t)
-	first, err := startDeploymentReview(t, f, nil, api.call)
+	first, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 	check(t, err)
 	api.before = func(method, endpoint string) {
 		if method == "GET" && strings.HasSuffix(endpoint, "/actions/permissions") && g(t, remote, "for-each-ref") != "" {
@@ -346,7 +346,7 @@ func TestIndependentCompletedPushResumesWithoutRepublishing(t *testing.T) {
 
 func TestIndependentSigningFailureDoesNotCreateRepository(t *testing.T) {
 	f, api, _ := independentFixture(t)
-	first, err := startDeploymentReview(t, f, nil, api.call)
+	first, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 	check(t, err)
 	g(t, f.root, "config", "--global", "commit.gpgsign", "true")
 	g(t, f.root, "config", "--global", "gpg.program", filepath.Join(f.root, "missing-gpg"))
@@ -361,7 +361,7 @@ func TestIndependentAccountAndIdentityDriftAreBlocked(t *testing.T) {
 	for _, drift := range []string{"account", "repository-id", "visibility"} {
 		t.Run(drift, func(t *testing.T) {
 			f, api, remote := independentFixture(t)
-			first, err := startDeploymentReview(t, f, nil, api.call)
+			first, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 			check(t, err)
 			if drift == "account" {
 				api.user.ID++
@@ -386,7 +386,7 @@ func TestIndependentAccountAndIdentityDriftAreBlocked(t *testing.T) {
 
 func TestIndependentExplicitCreateRejectionIsRecoverable(t *testing.T) {
 	f, api, _ := independentFixture(t)
-	first, err := startDeploymentReview(t, f, nil, api.call)
+	first, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 	check(t, err)
 	api.createStatus = 403
 	_, err = approveRepository(t, f, api, first.RepositorySetup.ReviewSHA256)
@@ -401,7 +401,7 @@ func TestIndependentExplicitCreateRejectionIsRecoverable(t *testing.T) {
 	check(t, err)
 }
 
-func TestIndependentMigrationPreservesExistingAuthoringChoice(t *testing.T) {
+func TestIndependentOptInAfterModelingPreservesLocalWork(t *testing.T) {
 	f, api, _ := independentFixture(t)
 	prepareURL(t, f)
 	first, err := resumeDeploymentReview(t, f, nil, nil)
@@ -409,10 +409,38 @@ func TestIndependentMigrationPreservesExistingAuthoringChoice(t *testing.T) {
 	if first.RepositorySetup.Status != "skipped" {
 		t.Fatal(first)
 	}
+	radify(t, f.destination)
+	model := read(t, f.destination, ".radius/app.bicep")
 	first, err = resumeDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 	check(t, err)
 	if first.Status != "awaiting-repository-approval" || api.creates != 0 {
 		t.Fatal(first)
+	}
+	_, err = approveRepository(t, f, api, first.RepositorySetup.ReviewSHA256)
+	check(t, err)
+	if read(t, f.destination, ".radius/app.bicep") != model {
+		t.Fatal("repository setup changed the local model")
+	}
+}
+
+func TestIndependentLegacyChoiceSurvivesLocalFirstDefault(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		t.Run(fmt.Sprint(missing), func(t *testing.T) {
+			f, api, _ := independentFixture(t)
+			prepareURL(t, f)
+			state, err := loadAuthoring(ctx, f.destination)
+			check(t, err)
+			if missing {
+				check(t, os.Remove(filepath.Join(state.directory, "deployment-choice.json")))
+			} else {
+				check(t, saveAuthoringChoice(state, authoringDeploymentChoice{FormatVersion: 1, Mode: "independent"}))
+			}
+			report, err := resumeDeploymentReview(t, f, nil, api.call)
+			check(t, err)
+			if report.Status != "awaiting-repository-approval" || api.creates != 0 {
+				t.Fatal("changed a pre-existing repository choice", report)
+			}
+		})
 	}
 }
 
@@ -426,7 +454,7 @@ func TestIndependentSnapshotBlocksSecretsAndLFS(t *testing.T) {
 			write(t, f.source, "blocked.txt", content)
 			g(t, f.source, "add", ".")
 			g(t, f.source, "commit", "--quiet", "-m", "Source fixture")
-			_, err := startDeploymentReview(t, f, nil, api.call)
+			_, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 			if err == nil || strings.Contains(err.Error(), strings.Repeat("a", 30)) {
 				t.Fatal("missing or unredacted blocker", err)
 			}
@@ -461,7 +489,7 @@ func TestSnapshotLocalTutorialCredentialURLs(t *testing.T) {
 			write(t, f.source, "src/makeline-service/README.md", tc.text)
 			g(t, f.source, "add", "src/makeline-service/README.md")
 			g(t, f.source, "commit", "--quiet", "-m", "Documentation fixture")
-			report, err := startDeploymentReview(t, f, nil, api.call)
+			report, err := startDeploymentReview(t, f, map[string][]string{"independent": {"true"}}, api.call)
 			if !tc.allowed {
 				fails(t, err, "source-publication blocker")
 				if strings.Contains(err.Error(), "actual-sensitive-value") || strings.Contains(err.Error(), strings.Repeat("a", 30)) {
@@ -493,7 +521,7 @@ func TestAuthoringPublicationErrorPrintedOnlyByCLI(t *testing.T) {
 	g(t, f.source, "add", "README.md")
 	g(t, f.source, "commit", "--quiet", "-m", "Blocked documentation fixture")
 	var out strings.Builder
-	err := authoringWorkflowWithAPI(ctx, repo, map[string][]string{"directory": {f.destination}}, &out, nil, true, api.call)
+	err := authoringWorkflowWithAPI(ctx, repo, map[string][]string{"directory": {f.destination}, "independent": {"true"}}, &out, nil, true, api.call)
 	fails(t, err, "source-publication blocker")
 	if strings.Contains(out.String(), "source-publication blocker") ||
 		!strings.Contains(out.String(), "do not reclone") || !strings.Contains(out.String(), "Authoring status: blocked") {

@@ -14,7 +14,9 @@ radpack install owner/application
 Radpack opens a session draft for the clean source clone. Start a session at the
 recorded revision; the updated Radius extension offers to apply the integration
 to the app-created worktree. Approve that review to see the existing graph.
-Then create your own Radius environment and deploy through the Radius tools.
+For a model-only pack, explore the graph first. When you choose to deploy, use
+stage-capable Radius tools to Plan and Complete the model, then supply your own
+Radius environment and deployment inputs.
 
 Radpack finds the integration and installs the application revision it was
 prepared for. You supply your own environment and credentials.
@@ -29,20 +31,26 @@ radpack create https://github.com/Azure-Samples/aks-store-demo
 ```
 
 Radpack creates `~/Source/aks-store-demo`, clones an exact upstream revision,
-and records it before you make changes. It offers a **private independent
-authoring repository**, such as `your-account/aks-store-demo-radpack`, using your
-selected GitHub account. It asks before creating the repository, disabling its
-Actions, and publishing the pinned source snapshot. No upstream contributor
-permission or GitHub fork relationship is required. Declining continues with
-local-only authoring. For a repository you administer, use `--use-source` instead.
+and records it before you make changes. **New authoring sessions are local-first:**
+no deployment repository, GitHub account-administration check, or Radius
+environment is required to model and save a pack. Access to clone the source is
+still required.
 
-Once that choice is settled, Radpack asks you to Radify the application with
-the Radius tools and return to press Enter. You can close the terminal and
+Radpack asks you to model the application's graph and types with the Radius
+tools and return to press Enter. With stage-capable Radius tools, request only
+the Model stage; Plan and Complete can wait until deployment preparation.
+Radpack does not invoke or upgrade those tools. You can close the terminal and
 resume later:
 
 ```bash
 radpack create --resume ~/Source/aks-store-demo
 ```
+
+When you want a deployment repository, opt in with `--independent`, either at
+the start or on resume before saving. Radpack reviews a private independent
+repository and asks separately before creating it, disabling Actions, and
+publishing the pinned source snapshot. `--fork` and `--use-source` remain explicit
+alternatives. Existing workflows keep their recorded choices.
 
 Already prepared an application independently? Run this from its checkout:
 
@@ -149,7 +157,7 @@ the application runs successfully in a cloud.
 ## How Radpack works
 
 A pack combines an application's source revision with its reusable Radius
-integration: the application model, recipes, and reviewed source adaptations.
+integration: the application model and types, optional recipes, and reviewed source adaptations.
 It can live separately from the application or point to assets already committed
 in the application's repository.
 
@@ -181,10 +189,11 @@ and output paths, and initial file/recipe selections. It lives inside local Git
 metadata, not in the application's tracked files or a pack. It stores no cloud
 credentials or Radius environment state.
 
-### Choose the deployment repository before Radifying
+### Optionally prepare a deployment repository
 
-URL-first creation defaults to a **private independent authoring repository**,
-not a GitHub fork. Radpack needs read access to the original source and permission
+The default URL-first flow does not prepare a deployment repository. When you
+choose `--independent`, Radpack offers a **private independent authoring repository**,
+not a GitHub fork. This optional path needs read access to the original source and permission
 to create a repository in the personal account selected by `gh`. It never calls
 the upstream administrator or fork API for this path. It cannot bypass source
 access restrictions, your account's repository-creation policies, or license
@@ -243,8 +252,8 @@ when they appear alongside an allowed example. This exception applies only to
 initial source snapshots; portable pack credential checks remain unchanged.
 
 ```bash
-# Default private destination: your-account/application-radpack
-radpack create owner/application
+# Opt into the private destination: your-account/application-radpack
+radpack create owner/application --independent
 
 # Choose a new name, or explicitly select an empty repository you own
 radpack create owner/application --repository your-account/my-application
@@ -255,7 +264,7 @@ radpack create owner/application --public
 # Restore a private choice before publication (does not change a live repository)
 radpack create --resume ./application-authoring --private
 
-# Choose local authoring without GitHub account or permission checks
+# Explicit local-only choice (also the default for new workflows)
 radpack create owner/application --no-fork
 
 # Explicitly request the personal-fork path, still requiring approval
@@ -269,8 +278,9 @@ radpack create owner/application --fork-name application-radius
 ```
 
 `--no-fork` still needs source access to clone, but does not inspect GitHub account
-permissions, create a repository, or publish source. The choice is remembered
-on resume. Use `--independent` later to opt into the default repository path.
+permissions, create a repository, or publish source. The default local-only
+choice is remembered on resume. Use `--independent` before saving to opt into
+repository setup.
 
 `--fork` retains the optional GitHub fork flow. Its interactive `[Y/n]` prompt
 names the exact create/reuse action; Enter approves it, but EOF and cancellation
@@ -286,7 +296,7 @@ back to a fork if access is missing. A failed check returns
 access, or cloud permissions; Radius checks those during deployment setup.
 
 Previously recorded choices remain unchanged. An older workflow that recorded
-the administrator-first `auto` or fork policy keeps it until you explicitly
+the independent, administrator-first `auto`, or fork policy keeps it until you explicitly
 select another mode. For a checkout paused before successful fork setup, switch
 once without recloning:
 
@@ -299,16 +309,21 @@ independent publication. Resolve it first. Independent setup also requires the
 checkout's committed tree to match the pinned source and the local
 `radpack-authoring` branch not to exist; committed Radification work must be
 preserved and handled deliberately, not overwritten.
+Uncommitted model files are preserved during this setup. If the model was
+generated against the original source, inspect its source references and build
+revision before deploying from the new repository. Repository setup does not
+retarget or revalidate the model.
 
 After setup or a local-only choice, an interactive terminal displays:
 
 ```text
-Go Radify your app. When finished, press Enter to review;
+Model your app with Radius. When finished, press Enter to review;
 type q to pause (you can close this terminal and resume later):
 ```
 
 Use the Radius tools in the checkout or an app-created linked worktree to prepare
-the application. Radpack does not start modeling, create an environment, run
+the graph and types. A model-only pack need not contain recipes or deployable
+runtime wiring. Radpack does not start modeling, create an environment, run
 setup scripts, open the Copilot App, or deploy as part of this authoring step.
 Enter means "inspect my work", not "declare it ready". If the model is still
 absent, the workflow remains waiting and can be resumed again.
@@ -350,6 +365,9 @@ without creating it again. Publication remains separate. A missing or modified
 saved pack is a visible error, not permission to overwrite it. An interrupted
 review can leave a local `review.lock`; inspect the active process and saved
 output before removing the lock and resuming.
+The saved workflow is final; repository options on it do not start new setup.
+Use the standalone `radpack fork` for subsequent fork setup, or deliberately
+prepare a deployment repository separately.
 
 ### Agent-friendly authoring
 
@@ -357,7 +375,10 @@ output before removing the lock and resuming.
 # Clone and return immediately; never wait for terminal input
 radpack create owner/application --directory ./application-authoring --json
 
-# Approve repository creation/use, disabling Actions, and snapshot publication
+# Optional, before saving: review a private deployment repository
+radpack create --resume ./application-authoring --independent --json
+
+# Only if requested: approve repository creation/use, Actions disabling, and publication
 # described by repositorySetup.publicationReview
 radpack create --resume ./application-authoring \
   --repository-approve <publication-review-sha> --json
@@ -369,8 +390,10 @@ radpack create --resume ./application-authoring --json
 radpack create --resume ./application-authoring --json --approve <review-sha>
 ```
 
-Starting with a URL clones and records the workflow. JSON or redirected callers
-receive `awaiting-repository-approval` when independent setup needs consent
+Starting with a URL clones and records the workflow. By default JSON or redirected
+callers receive `awaiting-radification` with `repositorySetup.status: "skipped"`;
+the existing status name now explicitly includes model-only preparation.
+Callers receive `awaiting-repository-approval` when opted-in independent setup needs consent
 (`awaiting-fork-approval` for the optional fork flow),
 `awaiting-github-access` when a source-mode permission check is unavailable, or
 `awaiting-radification` when the explicitly selected source is suitable or setup
@@ -407,8 +430,9 @@ still describes pack publication, not this source push, and remains
 ## Review an existing prepared checkout
 
 Prepare the application however you normally work. Generate and inspect its
-Radius model, make the required adaptations, and test deployment in your own
-environment. From that application's checkout, run:
+Radius model and types. Recipes, runtime wiring, and deployment verification
+are optional for a model-only pack, but required before claiming a tested
+deployment. From that application's checkout, run:
 
 ```bash
 radpack create
@@ -499,7 +523,9 @@ pack name.
 You normally do not need `--radius-version`. Create reads the nearest
 `bicepconfig.json` and looks for an exact release in `extensions.radius`.
 If that does not establish a release, a sibling `app.origin.json` can supply one
-when its `appBicepHash` matches the current model bytes.
+when its `appBicepHash` matches the model using Radius's normalization: CRLF to
+LF, removal of trailing spaces/tabs on lines, and trimming trailing whitespace.
+Pack, receipt, and handoff checksums still hash exact bytes.
 
 The compiler pin takes precedence. A stale origin record, conflicting versions,
 or a mutable reference such as `latest` produces an explanation in the review.
@@ -515,6 +541,32 @@ deployment environment.
 Version evidence participates in the review hash. A matching origin hash
 describes an existing validation record; it is not a new compile or proof of
 cloud compatibility.
+
+### Model-stage evidence
+
+The create review and `radpack report` include `modelEvidence`, separate from
+the pack format and build-readiness report. It describes the existing origin
+record's `model`, `plan`, or `complete` stage only when its normalized model hash
+matches. A missing, malformed, mismatched, legacy, or unknown stage is never
+interpreted as complete.
+
+`provider`, when present, is recorded context, not verified compatibility.
+Refreshing at the Model stage can preserve later-stage settings and a previous
+provider. Even a Complete-stage origin does not establish source freshness,
+unchanged compiler/type dependencies, correct runtime wiring, recipe access,
+or deployment success. Radpack neither runs the phase check nor certifies its
+claim. Unavailable retained contents are `not-inspected`; use the installed
+report to inspect them.
+
+Formats v1 and v2 are packaging versions, not maturity levels. A model-only pack
+with no recipe roles uses v1; v2 identifies declared recipe entry points.
+Both preserve the original `app.origin.json` without rewriting it.
+
+After installation, Plan or Complete may intentionally change the model, and
+committing advances HEAD. `verify` and `report --directory` still check the
+original installed snapshot and will reject those differences. They do not
+rewrite the receipt or assess a derived checkout. Inspect and validate the new
+work through Radius; export a new reviewed pack when appropriate.
 
 ### What goes into a pack
 
@@ -994,7 +1046,7 @@ build behavior still need review.
 
 | Command | Purpose | Options |
 | --- | --- | --- |
-| `create <GitHub URL>` | Clone, review a private snapshot repository, and pause for Radification | `--directory`, `--output`, `--repository`, `--public`, optional `--base`, asset selections, `--independent`, `--fork`, `--no-fork` or `--use-source`, `--json` |
+| `create <GitHub URL>` | Clone and pause for modeling; deployment repository setup is opt-in | `--directory`, `--output`, `--repository`, `--public`, optional `--base`, asset selections, `--independent`, `--fork`, `--no-fork` or `--use-source`, `--json` |
 | `create --resume <checkout>` | Continue a recorded authoring workflow | `--source <linked-worktree>`, `--status`, `--repository-approve` or `--fork-approve`, review/save options, `--json` |
 | `create` | Review and save a prepared application's pack | `--source`, `--output`, `--upstream`, `--base`, `--name`, repeated `--include`, `--recipe`, `--recipe-pack`, `--radius-version`, `--dry-run`, `--approve` |
 | `create --json` | Agent-readable preview or approved save | Same options; never prompts |

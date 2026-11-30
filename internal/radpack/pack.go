@@ -398,6 +398,7 @@ func PlanCreate(ctx context.Context, o CreateOptions) (*Plan, error) {
 	sort.Slice(p.Manifest.Files, func(i, j int) bool { return p.Manifest.Files[i].Path < p.Manifest.Files[j].Path })
 	p.BuildWarnings = buildSourceWarnings(p.Manifest, buildAssets)
 	p.Readiness = assessBuildReadiness(p.Manifest, buildAssets)
+	p.ModelEvidence = assessModelEvidence(p.Manifest, buildAssets)
 	version, evidence, err := detectRadiusVersion(source, app, o.RadiusVersion)
 	if err != nil {
 		p.Blockers = append(p.Blockers, err.Error())

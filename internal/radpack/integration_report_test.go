@@ -1,13 +1,186 @@
 package radpack
 
 import (
+	"archive/tar"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestModelEvidenceDistinguishesStageClaims(t *testing.T) {
+	for _, tc := range []struct {
+		name, stage, provider, status, wantStage, wantProvider string
+		mutate                                                 func(map[string]string, map[string][]byte)
+	}{
+		{"model", "model", "", "model-hash-matches", "model", "", nil},
+		{"plan", "plan", "azure", "model-hash-matches", "plan", "azure", nil},
+		{"complete", "complete", "azure", "model-hash-matches", "complete", "azure", nil},
+		{"retained-provider", "model", "azure", "model-hash-matches", "model", "azure", nil},
+		{"unknown-stage", "future", "azure", "model-hash-matches", "unknown", "", nil},
+		{"legacy", "", "", "model-hash-matches", "unknown", "", nil},
+		{"no-provider", "complete", "", "model-hash-matches", "complete", "", nil},
+		{"invalid-provider", "plan", "secret-not-for-output\n", "model-hash-matches", "plan", "", nil},
+		{"edited", "complete", "azure", "model-hash-mismatch", "unknown", "", func(_ map[string]string, assets map[string][]byte) {
+			assets[".radius/app.bicep"] = []byte(app + "\nvar changed = true\n")
+		}},
+		{"missing-source", "complete", "azure", "invalid-origin", "unknown", "", func(origin map[string]string, _ map[string][]byte) {
+			delete(origin, "sourceCommit")
+		}},
+		{"missing-date", "complete", "azure", "invalid-origin", "unknown", "", func(origin map[string]string, _ map[string][]byte) {
+			delete(origin, "generatedAt")
+		}},
+		{"case-alias", "model", "", "model-hash-matches", "model", "", func(origin map[string]string, _ map[string][]byte) {
+			origin["Stage"] = "complete"
+			origin["Provider"] = "azure"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := Manifest{Application: ".radius/app.bicep", Files: []FileOperation{{Path: ".radius/app.origin.json", After: &Fingerprint{}}}}
+			assets := map[string][]byte{m.Application: []byte(app)}
+			origin := map[string]string{
+				"generatedAt": "2026-11-26T01:00:00Z", "sourceCommit": strings.Repeat("a", 40),
+				"appBicepHash": radiusModelHash([]byte(app)), "stage": tc.stage, "provider": tc.provider,
+			}
+			if tc.mutate != nil {
+				tc.mutate(origin, assets)
+			}
+			raw, err := jsonBytes(origin)
+			check(t, err)
+			assets[".radius/app.origin.json"] = raw
+			evidence := assessModelEvidence(m, assets)
+			if evidence.OriginStatus != tc.status || evidence.Stage != tc.wantStage || evidence.Provider != tc.wantProvider ||
+				len(evidence.Warnings) == 0 || strings.Contains(strings.Join(evidence.Warnings, " "), "secret-not-for-output") {
+				t.Fatal(evidence)
+			}
+		})
+	}
+}
+
+func TestModelEvidenceMissingAndMalformedOrigins(t *testing.T) {
+	m := Manifest{Application: "app.bicep", Files: []FileOperation{{Path: "app.origin.json", After: &Fingerprint{}}}}
+	assets := map[string][]byte{m.Application: []byte(app)}
+	evidence := assessModelEvidence(m, assets)
+	if evidence.OriginStatus != "not-inspected" || evidence.Stage != "unknown" {
+		t.Fatal(evidence)
+	}
+	for _, raw := range []string{
+		`{broken: "secret-not-for-output"}`, `null`, `{}`,
+		`{"stage":"model","stage":"complete","appBicepHash":"secret-not-for-output"}`,
+	} {
+		assets["app.origin.json"] = []byte(raw)
+		evidence = assessModelEvidence(m, assets)
+		if evidence.OriginStatus != "invalid-origin" || evidence.Stage != "unknown" ||
+			strings.Contains(strings.Join(evidence.Warnings, " "), "secret-not-for-output") {
+			t.Fatal(evidence)
+		}
+	}
+	m.Files = nil
+	evidence = assessModelEvidence(m, assets)
+	if evidence.OriginStatus != "not-recorded" {
+		t.Fatal("read an origin outside the declared pack inventory", evidence)
+	}
+}
+
+func TestModelOnlyCustomTypePackRoundTrip(t *testing.T) {
+	for _, desktop := range []bool{false, true} {
+		t.Run(map[bool]string{false: "direct", true: "desktop-handoff"}[desktop], func(t *testing.T) {
+			f := newFixture(t, false)
+			isolateHandoffHome(t, f)
+			model := strings.Replace(app, "extension radius", "extension radius\nextension customTypes", 1) + `resource queue 'Radius.Resources/messageQueues@2025-08-01-preview' = {
+  name: 'orders'
+  properties: {
+    environment: environment
+    application: app.id
+    queue: 'orders'
+  }
+}
+`
+			write(t, f.source, ".radius/app.bicep", model)
+			write(t, f.source, ".radius/custom-types.yaml", "namespace: Radius.Resources\ntypes:\n  messageQueues:\n    description: Orders queue\n")
+			// Synthetic archive: this proves transport, not Bicep compilation.
+			types := archive(t, "types.json", []byte(`{"types":[]}`), tar.TypeReg)
+			write(t, f.source, ".radius/custom-types.tgz", string(types))
+			write(t, f.source, ".radius/bicepconfig.json", `{"extensions":{"radius":"br:example.invalid/radius:0.62","customTypes":"./custom-types.tgz"}}`)
+			writeJSON(t, f.source, ".radius/app.origin.json", map[string]string{
+				"generatedAt": "2026-11-26T01:00:00Z", "sourceCommit": f.base,
+				"radiusVersion": "0.62", "appBicepHash": radiusModelHash([]byte(model)), "stage": "model",
+			})
+			plan := f.publish(t)
+			if plan.Manifest.FormatVersion != 1 || plan.Manifest.Integration != nil || len(plan.Manifest.Files) != 5 ||
+				plan.ModelEvidence.Stage != "model" || plan.ModelEvidence.OriginStatus != "model-hash-matches" {
+				t.Fatal(plan.Review)
+			}
+			var review strings.Builder
+			printCreateReview(&review, plan, f.pack, "")
+			if !strings.Contains(review.String(), "Recorded model stage: model") ||
+				!strings.Contains(review.String(), "needs no deployment repository or Radius environment") {
+				t.Fatal(review.String())
+			}
+			_, err := InstallApplication(ctx, f.pack, ApplicationOptions{Directory: f.destination, Desktop: desktop}, nil)
+			check(t, err)
+			installed := f.destination
+			if desktop {
+				installed = filepath.Join(f.root, "model-worktree")
+				g(t, f.destination, "worktree", "add", "--quiet", "-b", "model-session", installed, f.base)
+				status, err := HandoffStatusFor(ctx, installed)
+				check(t, err)
+				if status.Status != "pending" || status.ModelSHA256 != hash([]byte(model)) {
+					t.Fatal(status)
+				}
+				applied, err := ApplyHandoff(ctx, installed, status.RequestID, status.ReviewSHA256)
+				check(t, err)
+				if applied.Status != "applied" || applied.ModelSHA256 != status.ModelSHA256 ||
+					g(t, f.destination, "status", "--porcelain") != "" {
+					t.Fatal(applied)
+				}
+			}
+			result, err := ReportPack(ctx, "", installed)
+			check(t, err)
+			if !reflect.DeepEqual(result.ModelEvidence, plan.ModelEvidence) ||
+				result.Readiness.Compilation != "not-performed" || result.Readiness.Credentials != "not-inspected" ||
+				result.Readiness.DeploymentVerification != "not-performed" || len(result.Readiness.RecipePacks) != 0 ||
+				read(t, installed, ".radius/custom-types.tgz") != string(types) {
+				t.Fatal(result)
+			}
+			receipt := read(t, installed, receiptPath)
+			write(t, installed, ".radius/app.bicep", strings.ReplaceAll(model, "\n", "\r\n"))
+			_, err = VerifyInstallation(ctx, "", installed)
+			fails(t, err, "installed file differs")
+			if read(t, installed, receiptPath) != receipt {
+				t.Fatal("modified the original receipt after a model change")
+			}
+		})
+	}
+}
+
+func TestModelStageRequiresRetainedContentsAndBindsReview(t *testing.T) {
+	f := newFixture(t, false)
+	writeJSON(t, f.source, ".radius/app.origin.json", map[string]string{
+		"generatedAt": "2026-11-26T01:00:00Z", "sourceCommit": f.base,
+		"appBicepHash": radiusModelHash([]byte(app)), "stage": "model",
+	})
+	plan := f.plan(t)
+	plan.ModelEvidence.Stage = "complete"
+	_, err := WritePack(plan, f.pack, plan.Approval)
+	fails(t, err, "approval does not match")
+	f.base = commit(t, f.source, ".radius")
+	f.publish(t)
+	result, err := ReportPack(ctx, f.pack, "")
+	check(t, err)
+	if result.ModelEvidence.OriginStatus != "not-inspected" || result.ModelEvidence.Stage != "unknown" {
+		t.Fatal(result)
+	}
+	f.install(t, false)
+	result, err = ReportPack(ctx, "", f.destination)
+	check(t, err)
+	if result.ModelEvidence.OriginStatus != "model-hash-matches" || result.ModelEvidence.Stage != "model" {
+		t.Fatal(result)
+	}
+}
 
 const reusablePack = `extension radius
 param registry string

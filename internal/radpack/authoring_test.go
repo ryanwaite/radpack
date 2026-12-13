@@ -32,7 +32,7 @@ func authorJSON(t *testing.T, args ...string) AuthoringReport {
 
 func prepareURL(t *testing.T, f *fixture, extra ...string) AuthoringReport {
 	t.Helper()
-	args := append([]string{"create", repo, "--directory", f.destination, "--output", f.pack, "--json", "--no-fork"}, extra...)
+	args := append([]string{"create", repo, "--directory", f.destination, "--output", f.pack, "--json"}, extra...)
 	report := authorJSON(t, args...)
 	if report.Status != "awaiting-radification" || report.Application == nil || report.Application.Commit != f.base {
 		t.Fatal(report)
@@ -176,7 +176,7 @@ func TestURLCreatePauseCancelAndEOF(t *testing.T) {
 			check(t, runWithUI(ctx, []string{"create", repo, "--directory", f.destination, "--output", f.pack, "--no-fork"}, &out, nil, ui))
 			state, err := loadAuthoring(ctx, f.destination)
 			check(t, err)
-			if state == nil || !strings.Contains(out.String(), "Go Radify your app") {
+			if state == nil || !strings.Contains(out.String(), "Model your app with Radius") {
 				t.Fatal(out.String())
 			}
 			notCreated(t, f.pack)

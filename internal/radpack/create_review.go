@@ -94,6 +94,13 @@ func printCreateReview(out io.Writer, p *Plan, output, sourceNote string) {
 	fmt.Fprintf(out, "Pack: %s\nConsumers clone: %s\nSource revision: %s\n%s\nOutput: %s\nRadius release annotation: %s\n",
 		p.Manifest.Name, p.Manifest.Upstream.Repository, p.Manifest.Upstream.Commit, sourceNote, output, version)
 	fmt.Fprintf(out, "Radius version source: %s\nModel validation record: %s\n", p.RadiusEvidence.Source, p.RadiusEvidence.Validation)
+	fmt.Fprintf(out, "Recorded model stage: %s\nModel origin: %s\n", p.ModelEvidence.Stage, p.ModelEvidence.OriginStatus)
+	if p.ModelEvidence.Provider != "" {
+		fmt.Fprintf(out, "Recorded provider (not verified): %s\n", p.ModelEvidence.Provider)
+	}
+	for _, warning := range p.ModelEvidence.Warnings {
+		fmt.Fprintf(out, "Warning: %s\n", warning)
+	}
 	for _, warning := range append(append([]string{}, p.RadiusEvidence.Warnings...), p.BuildWarnings...) {
 		fmt.Fprintf(out, "Warning: %s\n", warning)
 	}
@@ -130,7 +137,7 @@ func printCreateReview(out io.Writer, p *Plan, output, sourceNote string) {
 		}
 	}
 	fmt.Fprintln(out, "\nDeployment verification: not established by Radpack. A graph or origin record is not a deployment test.")
-	fmt.Fprintln(out, "For GitHub-based Radius deployment, use a repository you administer. `radpack fork --directory <checkout>` can prepare a personal fork without changing the pack's original application identity.")
+	fmt.Fprintln(out, "A model-only pack needs no deployment repository or Radius environment. For later GitHub-based deployment, use a repository you administer; `radpack fork --directory <checkout>` can prepare a personal fork without changing the pack's original application identity.")
 	fmt.Fprintln(out, "Review selected file contents before saving. Secret detection is best-effort; credentials and environment state do not belong in a pack.")
 }
 

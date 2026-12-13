@@ -213,6 +213,23 @@ verify the returned model hash, render the current worktree model, and do not
 queue model generation, repair, deployment, or public exposure automatically.
 Missing, changed, stale, or invalid models require a visible diagnostic.
 
+This also applies to model-only packs. The stage-capable companion must render
+a Model-stage application and its bundled types with an unbound environment
+parameter, without requesting environment creation, registering recipes, or
+running Plan/Complete. The merged Radius stage skills require warning-free
+compilation even at Model: database usernames and `@secure()` password parameters
+with no defaults satisfy required type properties without supplying secret
+values. Runtime wiring, provider planning, and actual deployment inputs remain
+deferred. The renderer must follow this validation contract, not the earlier
+draft's blanket allowance for BCP035 missing-property warnings.
+Unknown stages or unsupported stage-aware rendering need a visible capability
+diagnostic, not automatic regeneration or a fabricated success.
+
+`modelSha256` remains an exact-byte hash, distinct from Radius's normalized
+`appBicepHash` in the origin sidecar. The origin travels as a reviewed pack file;
+no stage field is added to protocol v1. `radpack report --directory` exposes the
+recorded stage after application, without certifying it.
+
 `adaptation-required` remains visible for latest-source installs. A rendered
 reference graph does not establish that the integration matches the latest
 application. The extension must not change the receipt status or fabricate
@@ -227,6 +244,23 @@ executables; no test should open a user's app or install a plugin.
 
 Companion Radius tests must cover its startup probe, explicit review, cancellation,
 protocol validation, duplicate suppression, and non-authoring graph behavior.
+Exercise both repeated review-page initialization and repeated clicks: one
+approved review may start only one apply. Browser teardown must ignore late
+responses. A pending review or changed installed model must not trigger agent
+authoring, even when a graph load fails.
 An actual app-session round trip requires the updated Radius extension to be
 loaded. Neither a Go unit test nor `github open` acknowledgment proves that the
 desktop session displayed the graph.
+
+The model-only custom-type regression exercises direct installation and consented
+handoff in an isolated home, preserves the schema/archive/configuration/origin,
+and keeps deployment and compilation unverified. Its archive is synthetic; it
+does not demonstrate real Bicep compilation or rendering.
+
+Before claiming the graph-first consumer milestone end to end, use a released
+or deliberately selected stage-capable Radius build to generate a real custom-type
+Model-stage application, export it, install it in a fresh consumer context with
+no author environment or type cache, and display its graph without regeneration.
+The companion's staged-modeling work is a separate dependency. Failure to plan
+for a provider must leave the installed reference graph available, and must not
+change the original receipt into a deployment certificate.

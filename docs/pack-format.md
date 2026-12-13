@@ -48,8 +48,9 @@ The manifest has this shape (hash placeholders below are illustrative):
 `radiusVersion` is a nullable release annotation. Create infers it from the
 nearest compiler configuration's `extensions.radius` registry tag. If that does
 not identify an exact release, a sibling `app.origin.json` can supply it only when
-its `appBicepHash` matches the model bytes. A compiler pin takes precedence when
-the two sources disagree. An explicit `--radius-version` (or non-null version in
+its `appBicepHash` matches the Radius-normalized model (CRLF to LF, trailing
+spaces/tabs removed from lines, trailing whitespace trimmed). A compiler pin
+takes precedence when the two sources disagree. An explicit `--radius-version` (or non-null version in
 an in-repository descriptor) overrides detection with a visible warning on conflict.
 
 Mutable tags and local extension paths are not exact release evidence. When no
@@ -116,6 +117,12 @@ content checks still apply. It is not a general exclusion bypass.
 Roles survive installation and desktop handoffs as part of the manifest and
 receipt. They do not cause registration or attachment to a Radius environment.
 Consumers still perform those actions through Radius with their own inputs.
+
+Model-only packs do not require recipe roles. They can carry `app.bicep`,
+`app.origin.json`, `custom-types.yaml`, `custom-types.tgz`, compiler configuration,
+and required local dependencies in v1. Format v2 identifies recipe roles, not a
+later modeling stage. Either format preserves the origin sidecar as an ordinary
+reviewed file; Radpack never rewrites its claims or invents missing evidence.
 
 File operations are sorted by their case-sensitive paths on export. Paths use
 forward slashes, contain printable ASCII only, and are relative to the application checkout. Parent traversal,
@@ -285,6 +292,12 @@ This receipt is local provenance, not credential storage or cloud deployment sta
 Checksums are not signatures. Changing both a payload and its manifest can create
 a different valid pack; distribution still requires publisher trust.
 
+Plan and Complete may legitimately change an installed model. The receipt still
+describes the original snapshot: `verify` and installed `report` reject changed
+HEAD or file bytes rather than silently updating it. A normalized origin match
+does not excuse an exact-byte installation mismatch. This version does not
+record or certify subsequent derivations.
+
 ## Portability contract
 
 The pack describes an application, not an environment instance. Consumers provide
@@ -306,8 +319,12 @@ implementations before approving an export.
 
 Custom-type `.tgz` payloads are carried intact but inspected without extraction
 before export/import. Members must be safe, non-sensitive UTF-8 regular files or
-directories, within the documented size/count limits. General binary files are
-not supported.
+directories. Radius's Bicep extension wrapper may additionally contain a
+top-level regular `types.tgz`, whose members are inspected under the same policy.
+Only that single nested layer is supported; arbitrary binary payloads are not.
+Both layers share the 32 MiB decompressed-byte budget and 1,000-entry limit;
+each individual member remains limited to 8 MiB. Paths, metadata, credentials,
+and archive contents are checked at both layers without extracting files.
 
 This version deliberately has no lifecycle hooks, remote mutable catalog, automatic
 semantic merging/agent invocation, or provider certification field. Future format
@@ -333,9 +350,35 @@ Inspect the existing output rather than blindly recreating it.
 
 `report <pack-directory>` and `report --directory <installed-checkout>` emit
 `reportVersion: 1`, `command: "report"`, pack hash, application revision, portable
-format version, file-verification state, installation status, and `readiness`.
+format version, file-verification state, installation status, `modelEvidence`,
+and `readiness`.
 The installed form first verifies the recorded snapshot and assesses its actual
 selected-source delta, including preserved latest-mode conflicts.
+
+The create review also includes `modelEvidence`, bound by the review approval
+hash. This additive report field does not change portable manifest or receipt
+formats. It has:
+
+| Field | Meaning |
+| --- | --- |
+| `originStatus` | `not-recorded`, `not-inspected`, `invalid-origin`, `model-hash-mismatch`, or `model-hash-matches` |
+| `stage` | `model`, `plan`, or `complete` only from a usable, matching origin; otherwise `unknown` |
+| `provider` | Optional recorded provider token, not verified compatibility |
+| `warnings` | Missing evidence, ignored claims, and limits on interpretation |
+
+Model evidence requires a nonempty generation timestamp, full source commit,
+and matching Radius-normalized model hash. Unknown origin fields are tolerated
+because Radius owns the sidecar schema; malformed JSON, duplicate fields, and
+unusable known fields do not establish evidence. Unknown stages remain unknown,
+including legacy single-stage origins. No claim is promoted to "complete" from
+file existence, a recipe role, or an unrecognized stage. A Model-stage origin can
+retain a previous provider and later-stage content.
+
+Unstored retained model/origin content is `not-inspected`, not missing or valid.
+A matching origin reports the author's claim only: Radpack does not rerun phase
+checks, compare source changes, verify supporting compiler/type/recipe
+dependencies against that claim, or establish runtime/deployment success.
+All manifest, receipt, and handoff integrity hashes continue to cover exact bytes.
 
 Readiness has a deliberately limited `analysisScope`:
 `literal-references-in-selected-bicep-files`. Build statuses are
@@ -373,15 +416,18 @@ branches advance.
 `radpack-authoring/deployment-choice.json` separately records `formatVersion: 1`,
 `mode` (`independent`, `fork`, `source`, `skip`, or legacy `auto`), an optional fork
 `name` (empty when unspecified), and optional independent `repository` and
-`public` fields. Omitted/false `public` means private. New URL workflows default
-to `independent`; records without this file also use independent setup.
+`public` fields. Omitted/false `public` means private. New URL workflows persist
+`skip` and proceed directly to modeling without deployment-repository API calls.
+An explicit `--independent`, `--repository`, `--public`, or `--private` selects
+independent setup. Legacy records without this file still use independent setup.
 Existing records retain their choice,
 including the legacy administrator-first `auto` policy. A terminal decline or
 `--no-fork` persists `skip`. EOF preserves the pending choice. This record is
 local Git metadata and never part of a portable pack.
 
-Before Radification, `independent` reviews a private source-snapshot repository
-without using upstream administrator or fork APIs. `--public` explicitly selects
+When explicitly selected before saving, `independent` reviews a private
+source-snapshot repository without using upstream administrator or fork APIs.
+`--public` explicitly selects
 public visibility; `--private` restores private selection before an operation
 is recorded. Neither flag changes a live repository's visibility.
 A default-name collision requires explicit `--repository`;
@@ -423,8 +469,9 @@ and approval path. No scripts, agent prompts, environment creation, or publishin
 are triggered by that pause or continuation.
 
 URL-started JSON/redirected invocations return immediately with
-`awaiting-repository-approval`, `awaiting-fork-approval`, `awaiting-github-access`,
-or `awaiting-radification`.
+`awaiting-radification` and `repositorySetup.status: "skipped"` by default.
+Opted-in repository setup may instead return `awaiting-repository-approval`,
+`awaiting-fork-approval`, or `awaiting-github-access`.
 Resume can also return `awaiting-deployment-choice`, `awaiting-radification`,
 `awaiting-worktree-selection`, or the existing create review report. Read-only
 `--resume ... --status` never probes GitHub or changes the deployment choice.

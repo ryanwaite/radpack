@@ -16,23 +16,28 @@ partial failures, and retry without duplicate creation.
 
 ## Contributing an application pack
 
-Start with a manually prepared application. Do not submit a generated graph or
-untested model as though it were a deployment-verified pack.
+Start with a reviewed Radius model. Model-only packs are valid contributions:
+include their types and compiler dependencies, label their evidence, and do not
+present them as deployment-verified packs.
 
 1. Choose the application repository consumers should clone.
    `radpack create owner/repo` can clone it and record the baseline before
    preparation; use `--resume <checkout>` to return later. Existing prepared
    checkouts can still use plain `radpack create`.
-2. Create the Radius model, reusable recipes, and any application adaptations.
+2. Create the Radius model and types, optional reusable recipes, and any application adaptations.
    Keep the environment identifier and credentials as deployment inputs.
-3. Verify the application in your author environment using the Radius tools.
+3. Review the graph with stage-capable Radius tools without an environment.
+   For a deployment claim, also Plan and Complete the model and verify the
+   application in your own environment.
 4. Run `radpack create` in a terminal. Review the inferred published revision,
    select any required application adaptations, and confirm the export.
    For automation, use `--dry-run`, explicit selections, and `--approve`.
 5. Install into a new directory with `--no-open` and run `radpack verify` before
    building, or approve the desktop handoff and verify the resulting app worktree.
-6. Use a separate consumer environment and a repository you control to test the
-   installed application's graph, build, deployment, and primary user journey.
+6. Inspect the installed graph in a fresh consumer context with no author
+   environment or local type cache. For deployment-verified packs, also use a
+   separate consumer environment and a repository you control to test the
+   build, deployment, and primary user journey.
    Do not rely on the author's state, local files, private recipe access, or
    credentials.
 
@@ -44,7 +49,7 @@ definitions may be shared, but concrete author environments and secret values
 must remain outside the pack.
 
 Use `radpack create --json` for agent-readable review and
-`radpack report <pack-directory>` for build-source and recipe findings.
+`radpack report <pack-directory>` for recorded model-stage, build-source, and recipe findings.
 `radpack report --directory <installed-checkout>` can inspect retained source
 assets without guessing their contents. Treat `reference-checks-passed` as a
 limited static result, never as compilation or deployment evidence.
@@ -67,7 +72,8 @@ This descriptor is source-controlled; installation receipts and adaptation conte
 under the same directory are local artifacts, not pack inputs.
 
 In the pull request, record the pack manifest SHA from `radpack inspect`, Radius
-release, provider tested, test date, and what user journey passed. Mark untested
+release, model stage, graph inspection evidence, and, if deployment was tested,
+the provider, test date, and user journey that passed. Mark untested
 providers explicitly. Do not include subscription/account identifiers,
 credentials, state packages, kubeconfigs, or raw deployment logs. A successful
 installation is not evidence of a successful deployment.
@@ -84,9 +90,10 @@ remove a required binary/custom-type extension or dependency to make a pack pass
 validation. Report the unsupported requirement instead. Remote build sources
 must contain the source adaptations the application needs.
 
-No real application pack is included until this fresh-environment workflow has
-been completed. Do not treat the synthetic test fixture as a runnable Radius
-application or proof of cloud compatibility.
+No real model-only pack is included until the fresh-consumer graph round trip
+has been completed. Deployment-verified packs additionally require the separate
+consumer-environment workflow. Do not treat the synthetic test fixture as a
+runnable Radius application, rendered graph, or proof of cloud compatibility.
 
 For desktop handoff changes, test with isolated local-user state and simulated
 app executables. Never open a contributor's live app or install plugins from a
@@ -107,7 +114,9 @@ URL-first authoring keeps its record in Git-local metadata. Exercise restart
 from another current directory, EOF/cancellation, saved-output verification,
 baseline preservation, and worktree selection. Never infer that a graph file
 means deployment verification, and never publish as a side effect of save.
-Use mock GitHub APIs and local bare destinations for the default independent
+New URL-first workflows default to local-only modeling and saving. Prove this
+path does not probe GitHub accounts or deployment repositories, including on
+resume. Use mock GitHub APIs and local bare destinations for the opted-in independent
 repository stage. Prove it never queries upstream administrator or fork APIs.
 Source publication is default-no, private unless explicitly public, and separate
 from pack-save approval. Cover Actions disabled before push, exact root snapshots,
@@ -116,8 +125,15 @@ pushes, empty-destination conflicts, signing failures, and uncertain API/push
 responses. Preserve fork/source/local-only mode coverage and legacy choices.
 `--status` must remain
 read-only, and neither `--fork` nor pack-save approval may create a fork without
-fork consent. Local-only authoring fixtures should explicitly use `--no-fork`
-so they cannot depend on a contributor's live GitHub account.
+fork consent. Cover both default local-only and explicit `--no-fork` flows;
+neither may depend on a contributor's live GitHub account.
+
+Model-stage evidence belongs in reviews/reports, not new portable manifest
+fields. Interpret Radius origin hashes with Radius's normalization, but retain
+exact-byte manifest, receipt, and handoff hashes. Cover legacy and unknown
+stages, mismatched origins, unavailable retained content, and expected
+post-install modifications without weakening snapshot verification. Phase
+checks, renderer capability, and cloud readiness remain Radius-owned.
 
 ## Updating a pack to newer source
 

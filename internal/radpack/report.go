@@ -18,6 +18,7 @@ type PackReport struct {
 	FileVerification   string         `json:"fileVerification"`
 	InstallationStatus string         `json:"installationStatus"`
 	Readiness          BuildReadiness `json:"readiness"`
+	ModelEvidence      ModelEvidence  `json:"modelEvidence"`
 }
 
 // Reports never publish, fetch registries, inspect credentials, compile Bicep,
@@ -109,7 +110,12 @@ func ReportPack(ctx context.Context, packDirectory, installedDirectory string) (
 			readiness.Status = "review-required"
 		}
 	}
-	return PackReport{1, "report", pack.Digest, m.Upstream, m.FormatVersion, verification, installationStatus, readiness}, nil
+	return PackReport{
+		ReportVersion: 1, Command: "report", PackManifestSHA256: pack.Digest,
+		Application: m.Upstream, FormatVersion: m.FormatVersion,
+		FileVerification: verification, InstallationStatus: installationStatus,
+		Readiness: readiness, ModelEvidence: assessModelEvidence(m, assets),
+	}, nil
 }
 
 type CreateReport struct {

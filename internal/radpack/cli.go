@@ -34,8 +34,10 @@ const help = `Radpack - set up cloud-native apps, explore their architecture, an
   radpack verify [<pack-directory>] --directory <installed-directory>
 
 Create infers a published source revision and asks before saving in a terminal.
-Create with a URL reviews a private independent authoring repository by default.
-Explicit approval publishes a pinned source snapshot with Actions disabled.
+Create with a URL starts local-first: model and save without a deployment repository
+or Radius environment. Source access is still required to clone.
+--independent opts into a private authoring repository, now or on resume before save.
+Separate explicit approval publishes a pinned source snapshot with Actions disabled.
 --public explicitly selects public visibility; --repository selects a destination.
 --fork retains optional GitHub fork setup; --no-fork remembers local-only work.
 --use-source checks source administration instead. No upstream admin API is
@@ -48,6 +50,7 @@ Install defaults to the pack's reference commit. --latest --adapt prepares a
 Radius authoring handoff, NOT an automatically adapted or deployment-ready app.
 Verify checks file reproduction, not Radius compilation or cloud functionality.
 Create detects Radius releases from compiler pins and matching origin records.
+Create/report describe recorded model stages without certifying deployment readiness.
 Install warns about local Radius version mismatches; it does not block or upgrade.
 Fork setup asks before creating/reusing a personal GitHub fork and changing
 shared remotes. It preserves application provenance and never pushes local code.

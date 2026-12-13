@@ -179,7 +179,10 @@ func startAuthoring(ctx context.Context, target string, values map[string][]stri
 		if err := savePrivateJSON(local, "request.json", record); err != nil {
 			return err
 		}
-		choice := authoringDeploymentChoice{FormatVersion: 1, Mode: "independent", Name: option(values, "fork-name"), Public: option(values, "public") != ""}
+		choice := authoringDeploymentChoice{FormatVersion: 1, Mode: "skip", Name: option(values, "fork-name"), Public: option(values, "public") != ""}
+		if independentAuthoringRequested(values) {
+			choice.Mode = "independent"
+		}
 		if option(values, "repository") != "" {
 			choice.Repository, err = repositoryURL(option(values, "repository"))
 			if err != nil {
@@ -493,7 +496,7 @@ func authoringWorkflowWithAPI(ctx context.Context, target string, values map[str
 		return nil
 	}
 	if setup.Status == "skipped" && !machine {
-		fmt.Fprintln(out, "Continuing locally without repository setup. GitHub-based Radius deployment still needs a repository you administer.")
+		fmt.Fprintln(out, "Model and save locally; no deployment repository or Radius environment is required. Repository setup is optional when you prepare to deploy.")
 	}
 	roots, err := authoringWorktrees(ctx, state)
 	if err != nil {
@@ -565,8 +568,8 @@ func authoringWorkflowWithAPI(ctx context.Context, target string, values map[str
 		report.Status = "awaiting-radification"
 		report.Stage = "model"
 		report.Diagnostics = append(report.Diagnostics, ReadinessIssue{Code: "radification-required", Phase: "model",
-			Message:    "Prepare the application with Radius in this checkout or a linked Copilot App worktree. No modeling, environment setup, or deployment has run.",
-			NextAction: "Use the selected deployment repository when opening a Radius deployment session. When ready, resume this workflow to review and save a pack. Graph generation alone is not deployment verification."})
+			Message:    "Prepare the application's graph and types with Radius in this checkout or a linked Copilot App worktree. A model-only pack needs no deployment environment. No modeling, environment setup, or deployment has run.",
+			NextAction: "With stage-capable Radius tools, run the Model stage only. Resume to review and save the pack; Plan and Complete are optional later work. Before saving, --independent can review a deployment repository when its snapshot preconditions hold. Graph generation alone is not deployment verification."})
 		if get("approve") != "" && !present {
 			return fmt.Errorf("no application model found; resume after Radifying the application")
 		}
@@ -576,7 +579,7 @@ func authoringWorkflowWithAPI(ctx context.Context, target string, values map[str
 		if err := emit(); err != nil {
 			return err
 		}
-		answer, err := ui.line(ctx, "Go Radify your app. When finished, press Enter to review; type q to pause (you can close this terminal and resume later): ")
+		answer, err := ui.line(ctx, "Model your app with Radius. When finished, press Enter to review; type q to pause (you can close this terminal and resume later): ")
 		if errors.Is(err, errCreateCancelled) || (err == nil && (strings.EqualFold(answer, "q") || strings.EqualFold(answer, "quit"))) {
 			return nil
 		}

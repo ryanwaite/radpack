@@ -55,6 +55,64 @@ func resumeDeploymentReview(t *testing.T, f *fixture, values map[string][]string
 	return report, err
 }
 
+func TestCreateDefaultsToLocalModelingWithoutGitHubAPI(t *testing.T) {
+	f := newAuthoringFixture(t)
+	api := func(context.Context, string, string, any) (int, []byte, error) {
+		t.Fatal("local-first authoring must not probe a GitHub account or deployment repository")
+		return 0, nil, errors.New("unexpected GitHub API")
+	}
+	first, err := startDeploymentReview(t, f, nil, api)
+	check(t, err)
+	if first.Status != "awaiting-radification" || first.RepositorySetup.Status != "skipped" ||
+		first.Deployment != "not-performed" || first.Credentials != "not-inspected" {
+		t.Fatal(first)
+	}
+	state, err := loadAuthoring(ctx, f.destination)
+	check(t, err)
+	choice, err := readAuthoringChoice(state)
+	check(t, err)
+	if choice.Mode != "skip" || g(t, f.destination, "status", "--porcelain") != "" {
+		t.Fatal("local-first choice not persisted cleanly")
+	}
+	for _, options := range []map[string][]string{nil, {"status": {"true"}}} {
+		resumed, err := resumeDeploymentReview(t, f, options, api)
+		check(t, err)
+		if resumed.RepositorySetup.Status != "skipped" || resumed.Status != first.Status {
+			t.Fatal(resumed)
+		}
+	}
+	radify(t, f.destination)
+	var out strings.Builder
+	check(t, authoringWorkflowWithAPI(ctx, "", map[string][]string{
+		"resume": {f.destination}, "json": {"true"},
+	}, &out, nil, true, api))
+	var review CreateReport
+	check(t, json.Unmarshal([]byte(out.String()), &review))
+	if review.Status != "awaiting-review" {
+		t.Fatal(review)
+	}
+	out.Reset()
+	check(t, authoringWorkflowWithAPI(ctx, "", map[string][]string{
+		"resume": {f.destination}, "json": {"true"}, "approve": {review.ReviewSHA256},
+	}, &out, nil, true, api))
+	_, err = LoadPack(f.pack)
+	check(t, err)
+}
+
+func TestCreateLocalFirstTerminalOnlyAsksForModel(t *testing.T) {
+	f := newAuthoringFixture(t)
+	var out strings.Builder
+	ui := &createUI{bufio.NewReader(strings.NewReader("q\n")), &out}
+	check(t, authoringWorkflowWithAPI(ctx, repo, map[string][]string{
+		"directory": {f.destination}, "output": {f.pack},
+	}, &out, ui, true, nil))
+	if !strings.Contains(out.String(), "Model your app with Radius") ||
+		strings.Contains(out.String(), "[y/N]") || strings.Contains(out.String(), "[Y/n]") {
+		t.Fatal(out.String())
+	}
+	notCreated(t, f.pack)
+}
+
 func TestCreateUseSourceSkipsForkForAdministrator(t *testing.T) {
 	f := newAuthoringFixture(t)
 	fake := forkAPI(t)
@@ -274,7 +332,7 @@ func TestCreateTerminalForkApprovalAndDecline(t *testing.T) {
 			var out strings.Builder
 			ui := &createUI{bufio.NewReader(strings.NewReader(tc.answer)), &out}
 			check(t, authoringWorkflowWithAPI(ctx, repo, map[string][]string{"directory": {f.destination}, "output": {f.pack}, "fork": {"true"}}, &out, ui, true, api))
-			if !strings.Contains(out.String(), "Visibility: public") || !strings.Contains(out.String(), "Go Radify your app") {
+			if !strings.Contains(out.String(), "Visibility: public") || !strings.Contains(out.String(), "Model your app with Radius") {
 				t.Fatal(out.String())
 			}
 			if !strings.Contains(out.String(), "Create public fork personal-user/app and use it as origin? [Y/n]") {

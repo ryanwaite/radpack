@@ -96,11 +96,8 @@ func detectRadiusVersion(root, application string, override *string) (*string, V
 		return nil, evidence, err
 	}
 	if originFile != nil {
-		var origin struct {
-			RadiusVersion string `json:"radiusVersion"`
-			AppBicepHash  string `json:"appBicepHash"`
-		}
-		if err := json.Unmarshal(originFile.Bytes, &origin); err != nil {
+		origin, err := parseModelOrigin(originFile.Bytes)
+		if err != nil {
 			evidence.Validation = "unusable origin record"
 			evidence.Warnings = append(evidence.Warnings, "The origin record cannot be read; its validation claim was ignored (contents withheld).")
 		} else {
@@ -109,7 +106,7 @@ func detectRadiusVersion(root, application string, override *string) (*string, V
 				return nil, evidence, err
 			}
 			originVersion := releaseVersion(origin.RadiusVersion)
-			if model == nil || origin.AppBicepHash != "sha256:"+hash(model.Bytes) {
+			if model == nil || origin.AppBicepHash != radiusModelHash(model.Bytes) {
 				evidence.Validation = "origin model hash does not match"
 				evidence.Warnings = append(evidence.Warnings, "The origin record does not match the application model bytes; its version was not used as validation evidence.")
 			} else if originVersion == "" {

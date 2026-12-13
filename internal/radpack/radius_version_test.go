@@ -93,7 +93,7 @@ func TestRadiusVersionDetection(t *testing.T) {
 				writeJSON(t, root, ".radius/bicepconfig.json", map[string]any{"extensions": map[string]string{"radius": tc.pin}})
 			}
 			if tc.originVersion != "" {
-				digest := "sha256:" + hash([]byte(app))
+				digest := radiusModelHash([]byte(app))
 				if tc.originHash == "stale" {
 					digest = "sha256:" + strings.Repeat("0", 64)
 				}
@@ -148,6 +148,45 @@ func TestRadiusVersionNearestConfigAndOriginErrors(t *testing.T) {
 	fails(t, err, "invalid compiler configuration")
 }
 
+func TestRadiusOriginNormalizationDoesNotChangePackFingerprints(t *testing.T) {
+	const normalized = "extension radius\nparam environment string"
+	// Produced by Radius's JavaScript normalization and SHA-256 implementation.
+	const originHash = "sha256:be8a204c31a9e620e208f214b14450b5f2869e25647d2d31822c62304bb00ca2"
+	for _, tc := range []struct {
+		name, model string
+		matches     bool
+	}{
+		{"lf", normalized + "\n", true},
+		{"crlf", "extension radius\r\nparam environment string\r\n", true},
+		{"trailing-whitespace", "extension radius \t\nparam environment string \t\n\n", true},
+		{"ecmascript-trim-end", normalized + "\u2028\ufeff", true},
+		{"significant-edit", "extension radius\nparam environment object\n", false},
+		{"leading-indent", " extension radius\nparam environment string\n", false},
+		{"non-ecmascript-whitespace", normalized + "\u0085", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			write(t, root, ".radius/app.bicep", tc.model)
+			writeJSON(t, root, ".radius/app.origin.json", map[string]string{
+				"radiusVersion": "0.62", "appBicepHash": originHash,
+			})
+			version, evidence, err := detectRadiusVersion(root, ".radius/app.bicep", nil)
+			check(t, err)
+			if (version != nil) != tc.matches {
+				t.Fatalf("version=%v evidence=%+v", version, evidence)
+			}
+			if tc.matches && *version != "0.62" {
+				t.Fatal(*version)
+			}
+			file, err := readRegular(root, ".radius/app.bicep")
+			check(t, err)
+			if fingerprint(file).SHA256 != hash([]byte(tc.model)) {
+				t.Fatal("origin normalization changed exact-byte fingerprints")
+			}
+		})
+	}
+}
+
 func TestCreateDetectsRadiusVersionAndBindsReview(t *testing.T) {
 	f := newFixture(t, false)
 	plan := f.plan(t)
@@ -158,7 +197,7 @@ func TestCreateDetectsRadiusVersionAndBindsReview(t *testing.T) {
 		t.Fatal(plan.RadiusEvidence)
 	}
 	writeJSON(t, f.source, ".radius/app.origin.json", map[string]string{
-		"radiusVersion": "0.61.0", "appBicepHash": "sha256:" + hash([]byte(app)),
+		"radiusVersion": "0.61.0", "appBicepHash": radiusModelHash([]byte(app)),
 	})
 	newPlan := f.plan(t)
 	if plan.Approval == newPlan.Approval || len(newPlan.RadiusEvidence.Warnings) == 0 {
@@ -328,7 +367,7 @@ func TestModelOriginFallbackAndRootLayout(t *testing.T) {
 	check(t, os.RemoveAll(filepath.Join(f.source, ".radius")))
 	write(t, f.source, "app.bicep", app)
 	writeJSON(t, f.source, "app.origin.json", map[string]string{
-		"radiusVersion": "v0.60.0", "appBicepHash": "sha256:" + hash([]byte(app)),
+		"radiusVersion": "v0.60.0", "appBicepHash": radiusModelHash([]byte(app)),
 	})
 	p := f.publish(t)
 	if p.Manifest.RadiusVersion == nil || *p.Manifest.RadiusVersion != "0.60.0" ||

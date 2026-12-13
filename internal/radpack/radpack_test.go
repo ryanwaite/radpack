@@ -542,6 +542,56 @@ func TestCustomTypeArchives(t *testing.T) {
 	}
 }
 
+func TestNestedCustomTypeArchives(t *testing.T) {
+	f := newFixture(t, false)
+	inner := archive(t, "types.json", []byte(`{"types":[]}`), tar.TypeReg)
+	outer := archive(t, "types.tgz", inner, tar.TypeReg)
+	write(t, f.source, ".radius/custom-types.tgz", string(outer))
+	write(t, f.source, ".radius/bicepconfig.json", `{"extensions":{"customTypes":"./custom-types.tgz"}}`)
+	f.publish(t)
+	f.install(t, false)
+	if read(t, f.destination, ".radius/custom-types.tgz") != string(outer) {
+		t.Fatal("nested extension archive was changed")
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		{"credentials", archive(t, "types.json", []byte(`{"password":"do-not-export"}`), tar.TypeReg)},
+		{"traversal", archive(t, "../outside.json", []byte("{}"), tar.TypeReg)},
+		{"symlink", archive(t, "types.json", nil, tar.TypeSymlink)},
+		{"binary", archive(t, "types.json", []byte{0, 255}, tar.TypeReg)},
+		{"extra-layer", archive(t, "types.tgz", inner, tar.TypeReg)},
+		{"invalid-gzip", []byte("not a type archive")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := assertPortableFile(archive(t, "types.tgz", tc.data, tar.TypeReg), ".radius/custom-types.tgz")
+			if err == nil || strings.Contains(err.Error(), "do-not-export") {
+				t.Fatal("unsafe nested archive accepted or values disclosed", err)
+			}
+		})
+	}
+	if assertPortableFile(archive(t, "other.tgz", inner, tar.TypeReg), ".radius/custom-types.tgz") == nil {
+		t.Fatal("accepted an arbitrary nested archive")
+	}
+	inflatedSize := func(data []byte) int {
+		gz, err := gzip.NewReader(bytes.NewReader(data))
+		check(t, err)
+		expanded, err := io.ReadAll(gz)
+		check(t, err)
+		check(t, gz.Close())
+		return len(expanded)
+	}
+	total := inflatedSize(outer) + inflatedSize(inner)
+	check(t, inspectTypeArchive(outer, ".radius/custom-types.tgz", false, &typeArchiveBudget{remainingBytes: total}))
+	if inspectTypeArchive(outer, ".radius/custom-types.tgz", false, &typeArchiveBudget{remainingBytes: total - 1}) == nil {
+		t.Fatal("nested archives did not share the inflation budget")
+	}
+	if inspectTypeArchive(outer, ".radius/custom-types.tgz", false, &typeArchiveBudget{remainingBytes: total, entries: 999}) == nil {
+		t.Fatal("nested archives did not share the entry budget")
+	}
+}
+
 func descriptor() assetManifest {
 	return assetManifest{1, "in-repository", "fixture", ".radius/app.bicep", nil, []string{".radius/app.bicep", ".radius/bicepconfig.json"}, nil}
 }

@@ -64,6 +64,7 @@ type Review struct {
 	Unselected     []string        `json:"unselected"`
 	Blockers       []string        `json:"blockers"`
 	RadiusEvidence VersionEvidence `json:"radiusEvidence"`
+	ModelEvidence  ModelEvidence   `json:"modelEvidence"`
 	BuildWarnings  []string        `json:"buildWarnings"`
 	Readiness      BuildReadiness  `json:"readiness"`
 }

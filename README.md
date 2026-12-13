@@ -544,6 +544,11 @@ cloud compatibility.
 
 ### Model-stage evidence
 
+The merged Radius Model stage compiles without warnings. It may include database
+usernames and `@secure()` password parameters with no defaults to satisfy type
+requirements. These are portable declarations, not the author's secret values;
+no Radius environment or deployment credentials are needed to package them.
+
 The create review and `radpack report` include `modelEvidence`, separate from
 the pack format and build-readiness report. It describes the existing origin
 record's `model`, `plan`, or `complete` stage only when its normalized model hash

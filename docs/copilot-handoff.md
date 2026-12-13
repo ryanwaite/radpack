@@ -216,9 +216,12 @@ Missing, changed, stale, or invalid models require a visible diagnostic.
 This also applies to model-only packs. The stage-capable companion must render
 a Model-stage application and its bundled types with an unbound environment
 parameter, without requesting environment creation, registering recipes, or
-running Plan/Complete. Phase-one models can have intentionally deferred required
-properties; the renderer must use Radius's stage-aware validation contract,
-not infer corruption merely because the model is not deployment-ready.
+running Plan/Complete. The merged Radius stage skills require warning-free
+compilation even at Model: database usernames and `@secure()` password parameters
+with no defaults satisfy required type properties without supplying secret
+values. Runtime wiring, provider planning, and actual deployment inputs remain
+deferred. The renderer must follow this validation contract, not the earlier
+draft's blanket allowance for BCP035 missing-property warnings.
 Unknown stages or unsupported stage-aware rendering need a visible capability
 diagnostic, not automatic regeneration or a fabricated success.
 
@@ -241,6 +244,10 @@ executables; no test should open a user's app or install a plugin.
 
 Companion Radius tests must cover its startup probe, explicit review, cancellation,
 protocol validation, duplicate suppression, and non-authoring graph behavior.
+Exercise both repeated review-page initialization and repeated clicks: one
+approved review may start only one apply. Browser teardown must ignore late
+responses. A pending review or changed installed model must not trigger agent
+authoring, even when a graph load fails.
 An actual app-session round trip requires the updated Radius extension to be
 loaded. Neither a Go unit test nor `github open` acknowledgment proves that the
 desktop session displayed the graph.

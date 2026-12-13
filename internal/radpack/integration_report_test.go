@@ -98,11 +98,23 @@ func TestModelOnlyCustomTypePackRoundTrip(t *testing.T) {
     queue: 'orders'
   }
 }
+@secure()
+param dbPassword string
+resource db 'Radius.Data/postgreSqlDatabases@2025-08-01-preview' = {
+  name: 'db'
+  properties: {
+    environment: environment
+    application: app.id
+    username: 'myadmin'
+    password: dbPassword
+    database: 'app'
+  }
+}
 `
 			write(t, f.source, ".radius/app.bicep", model)
 			write(t, f.source, ".radius/custom-types.yaml", "namespace: Radius.Resources\ntypes:\n  messageQueues:\n    description: Orders queue\n")
 			// Synthetic archive: this proves transport, not Bicep compilation.
-			types := archive(t, "types.json", []byte(`{"types":[]}`), tar.TypeReg)
+			types := archive(t, "types.tgz", archive(t, "types.json", []byte(`{"types":[]}`), tar.TypeReg), tar.TypeReg)
 			write(t, f.source, ".radius/custom-types.tgz", string(types))
 			write(t, f.source, ".radius/bicepconfig.json", `{"extensions":{"radius":"br:example.invalid/radius:0.62","customTypes":"./custom-types.tgz"}}`)
 			writeJSON(t, f.source, ".radius/app.origin.json", map[string]string{
@@ -143,7 +155,8 @@ func TestModelOnlyCustomTypePackRoundTrip(t *testing.T) {
 			if !reflect.DeepEqual(result.ModelEvidence, plan.ModelEvidence) ||
 				result.Readiness.Compilation != "not-performed" || result.Readiness.Credentials != "not-inspected" ||
 				result.Readiness.DeploymentVerification != "not-performed" || len(result.Readiness.RecipePacks) != 0 ||
-				read(t, installed, ".radius/custom-types.tgz") != string(types) {
+				read(t, installed, ".radius/custom-types.tgz") != string(types) ||
+				read(t, installed, ".radius/app.bicep") != model {
 				t.Fatal(result)
 			}
 			receipt := read(t, installed, receiptPath)
@@ -153,6 +166,33 @@ func TestModelOnlyCustomTypePackRoundTrip(t *testing.T) {
 			if read(t, installed, receiptPath) != receipt {
 				t.Fatal("modified the original receipt after a model change")
 			}
+		})
+	}
+}
+
+func TestModelStageCannotExemptCredentialValues(t *testing.T) {
+	for _, tc := range []struct {
+		name, declaration string
+	}{
+		{"secure-default", "@secure()\nparam dbPassword string = 'do-not-export'\n"},
+		{"literal-password", "var settings = { password: 'do-not-export' }\n"},
+		{"environment-default", "param environment string = 'author-environment'\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, false)
+			model := app + tc.declaration
+			write(t, f.source, ".radius/app.bicep", model)
+			writeJSON(t, f.source, ".radius/app.origin.json", map[string]string{
+				"generatedAt": "2026-12-13T23:00:00Z", "sourceCommit": f.base,
+				"appBicepHash": radiusModelHash([]byte(model)), "stage": "model",
+			})
+			plan := f.plan(t)
+			if len(plan.Blockers) == 0 || strings.Contains(strings.Join(plan.Blockers, " "), "do-not-export") {
+				t.Fatal("model stage bypassed portability checks or exposed values", plan.Blockers)
+			}
+			_, err := WritePack(plan, f.pack, plan.Approval)
+			fails(t, err, "blocked")
+			notCreated(t, f.pack)
 		})
 	}
 }

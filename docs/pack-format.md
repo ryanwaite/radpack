@@ -416,15 +416,18 @@ branches advance.
 `radpack-authoring/deployment-choice.json` separately records `formatVersion: 1`,
 `mode` (`independent`, `fork`, `source`, `skip`, or legacy `auto`), an optional fork
 `name` (empty when unspecified), and optional independent `repository` and
-`public` fields. Omitted/false `public` means private. New URL workflows default
-to `independent`; records without this file also use independent setup.
+`public` fields. Omitted/false `public` means private. New URL workflows persist
+`skip` and proceed directly to modeling without deployment-repository API calls.
+An explicit `--independent`, `--repository`, `--public`, or `--private` selects
+independent setup. Legacy records without this file still use independent setup.
 Existing records retain their choice,
 including the legacy administrator-first `auto` policy. A terminal decline or
 `--no-fork` persists `skip`. EOF preserves the pending choice. This record is
 local Git metadata and never part of a portable pack.
 
-Before Radification, `independent` reviews a private source-snapshot repository
-without using upstream administrator or fork APIs. `--public` explicitly selects
+When explicitly selected before saving, `independent` reviews a private
+source-snapshot repository without using upstream administrator or fork APIs.
+`--public` explicitly selects
 public visibility; `--private` restores private selection before an operation
 is recorded. Neither flag changes a live repository's visibility.
 A default-name collision requires explicit `--repository`;
@@ -466,8 +469,9 @@ and approval path. No scripts, agent prompts, environment creation, or publishin
 are triggered by that pause or continuation.
 
 URL-started JSON/redirected invocations return immediately with
-`awaiting-repository-approval`, `awaiting-fork-approval`, `awaiting-github-access`,
-or `awaiting-radification`.
+`awaiting-radification` and `repositorySetup.status: "skipped"` by default.
+Opted-in repository setup may instead return `awaiting-repository-approval`,
+`awaiting-fork-approval`, or `awaiting-github-access`.
 Resume can also return `awaiting-deployment-choice`, `awaiting-radification`,
 `awaiting-worktree-selection`, or the existing create review report. Read-only
 `--resume ... --status` never probes GitHub or changes the deployment choice.
